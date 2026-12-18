@@ -29,6 +29,10 @@ impl Backend {
         }
     }
 
+    fn build_tree(&self, app: &str, pid: i32) -> Result<macos::AppTree, String> {
+        macos::build_tree(pid, self.cfg.is_browser(app))
+    }
+
     fn labels_of(&self, app: &str) -> Vec<Label> {
         self.cache
             .get(app)
@@ -49,7 +53,7 @@ impl Backend {
 
     pub fn observe(&mut self, app: &str, screenshot: bool) -> Result<Observation, String> {
         let pid = macos::resolve_pid(app).ok_or_else(|| format!("app not running: {app}"))?;
-        let tree = macos::build_tree(pid)?;
+        let tree = self.build_tree(app, pid)?;
         let labels: Vec<Label> = tree
             .elements
             .iter()
@@ -223,7 +227,7 @@ impl Backend {
             let app = v.get("app").and_then(Value::as_str).unwrap_or("");
             while started.elapsed().as_millis() < timeout_ms as u128 {
                 if let Some(pid) = macos::resolve_pid(app) {
-                    if let Ok(tree) = macos::build_tree(pid) {
+                    if let Ok(tree) = self.build_tree(app, pid) {
                         if tree.ax_text.contains(text) {
                             return Ok(());
                         }
@@ -237,7 +241,7 @@ impl Backend {
             let app = v.get("app").and_then(Value::as_str).unwrap_or("");
             while started.elapsed().as_millis() < timeout_ms as u128 {
                 if let Some(pid) = macos::resolve_pid(app) {
-                    if let Ok(tree) = macos::build_tree(pid) {
+                    if let Ok(tree) = self.build_tree(app, pid) {
                         if !tree.ax_text.contains(text) {
                             return Ok(());
                         }
@@ -312,7 +316,7 @@ impl Backend {
             Some(p) => p,
             None => return json!({"found": false, "error": format!("app not running: {app}")}),
         };
-        let tree = match macos::build_tree(pid) {
+        let tree = match self.build_tree(app, pid) {
             Ok(t) => t,
             Err(e) => return json!({"found": false, "error": e}),
         };

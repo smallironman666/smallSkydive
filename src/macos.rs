@@ -341,8 +341,7 @@ unsafe fn walk(
     }
 }
 
-/// Walk the app's windows and build the indexed accessibility tree.
-pub fn build_tree(pid: i32) -> Result<AppTree, String> {
+fn build_tree_once(pid: i32) -> Result<AppTree, String> {
     unsafe {
         enable_accessibility(pid);
         let app = AXUIElementCreateApplication(pid);
@@ -387,6 +386,30 @@ pub fn build_tree(pid: i32) -> Result<AppTree, String> {
             window,
         })
     }
+}
+
+/// Walk the app's windows and build the indexed accessibility tree.
+///
+/// For browsers (`wait_web = true`), Chromium builds the web accessibility
+/// tree asynchronously after `AXEnhancedUserInterface` is set (up to a couple
+/// of seconds), so poll until an `AXWebArea` appears (max 2.5 s).
+pub fn build_tree(pid: i32, wait_web: bool) -> Result<AppTree, String> {
+    let first = build_tree_once(pid)?;
+    if !wait_web || first.ax_text.contains("AXWebArea") {
+        return Ok(first);
+    }
+    let mut best = first;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(2500);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if let Ok(tree) = build_tree_once(pid) {
+            if tree.ax_text.contains("AXWebArea") {
+                return Ok(tree);
+            }
+            best = tree;
+        }
+    }
+    Ok(best)
 }
 
 pub fn ax_trusted() -> bool {
