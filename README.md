@@ -93,8 +93,8 @@ Then ask Claude to use `observe` / `act` on an app. Example flows:
 
 | Tool | Purpose |
 |---|---|
-| `observe {app, screenshot?, ocr?}` | Indexed accessibility tree + labels; optional base64 PNG |
-| `act {app, steps, dry_run=true, confirm=false}` | click (index / `[x,y]` / `{"target": "..."}`), double_click, right_click, type, key, scroll, wait (`ms` or `until: {ax_contains|ax_absent|screen_changed}`) |
+| `observe {app, screenshot?, ocr?, include_ax?}` | Labels (with element indices); optional base64 PNG; `include_ax=true` adds the plain-text AX tree |
+| `act {app, steps, dry_run=true, confirm=false}` | click (index / `[x,y]` / `{"target": "..."}`), double_click, right_click, type, key, scroll, wait (`ms` or `until: {ax_contains|ax_absent|screen_changed}`). Target steps work without a prior `observe` — the tree is read automatically |
 | `locate {app, target}` | L1 label match, then L2 local-vision grounding |
 | `run_task {app, goal, max_steps?, budget_ms?}` | One intent via the local router; complex goals return `needs_planner` |
 | `stop {}` | Stop current work |

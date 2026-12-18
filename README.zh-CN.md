@@ -93,8 +93,8 @@ claude mcp add smallskydive -- smalldive mcp
 
 | 工具 | 干嘛的 |
 |---|---|
-| `observe {app, screenshot?, ocr?}` | 带索引的无障碍树 + labels；可选 base64 PNG |
-| `act {app, steps, dry_run=true, confirm=false}` | click（索引 / `[x,y]` / `{"target": "..."}`）、double_click、right_click、type、key、scroll、wait（`ms` 或 `until: {ax_contains|ax_absent|screen_changed}`） |
+| `observe {app, screenshot?, ocr?, include_ax?}` | labels（带元素索引）；可选 base64 PNG；`include_ax=true` 才带纯文本 AX 树 |
+| `act {app, steps, dry_run=true, confirm=false}` | click（索引 / `[x,y]` / `{"target": "..."}`）、double_click、right_click、type、key、scroll、wait（`ms` 或 `until: {ax_contains|ax_absent|screen_changed}`）；按 target 的步骤不用先 `observe`，会自动读一次树 |
 | `locate {app, target}` | 先 L1 标签匹配，再 L2 本地视觉定位 |
 | `run_task {app, goal, max_steps?, budget_ms?}` | 本地路由跑一个 intent；复杂目标返回 `needs_planner` |
 | `stop {}` | 停掉当前任务 |

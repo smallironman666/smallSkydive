@@ -20,6 +20,17 @@ pub struct Backend {
     stopped: bool,
 }
 
+fn step_needs_labels(step: &Value) -> bool {
+    for key in ["click", "double_click", "right_click"] {
+        if let Some(v) = step.get(key) {
+            if v.is_object() && v.get("target").is_some() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 impl Backend {
     pub fn new(cfg: Config) -> Self {
         Self {
@@ -51,7 +62,12 @@ impl Backend {
                 .eq_ignore_ascii_case("active")
     }
 
-    pub fn observe(&mut self, app: &str, screenshot: bool) -> Result<Observation, String> {
+    pub fn observe(
+        &mut self,
+        app: &str,
+        screenshot: bool,
+        include_ax: bool,
+    ) -> Result<Observation, String> {
         let pid = macos::resolve_pid(app).ok_or_else(|| format!("app not running: {app}"))?;
         let tree = self.build_tree(app, pid)?;
         let labels: Vec<Label> = tree
@@ -74,7 +90,7 @@ impl Backend {
             app: app_name,
             pid,
             window,
-            ax,
+            ax: if include_ax { Some(ax) } else { None },
             labels,
             screenshot_png_base64: png.map(|p| base64::engine::general_purpose::STANDARD.encode(p)),
         })
@@ -103,9 +119,6 @@ impl Backend {
             return Ok(());
         }
         let (x, y) = el.center();
-        if hid {
-            macos::activate(pid);
-        }
         macos::click_at(pid, x, y, right, double, hid);
         Ok(())
     }
@@ -135,9 +148,6 @@ impl Backend {
                     .get(1)
                     .and_then(Value::as_f64)
                     .ok_or("click coordinates must be [x, y]")?;
-                if hid {
-                    macos::activate(pid);
-                }
                 macos::click_at(pid, x, y, false, false, hid);
                 return Ok(());
             }
@@ -177,25 +187,16 @@ impl Backend {
             return Err("invalid right_click step".into());
         }
         if let Some(t) = step.get("type").and_then(Value::as_str) {
-            if hid {
-                macos::activate(pid);
-            }
             macos::type_text(pid, t, hid);
             return Ok(());
         }
         if let Some(k) = step.get("key").and_then(Value::as_str) {
-            if hid {
-                macos::activate(pid);
-            }
             macos::press_key(pid, k, hid);
             return Ok(());
         }
         if let Some(v) = step.get("scroll") {
             let direction = v.get("direction").and_then(Value::as_str).unwrap_or("down");
             let pages = v.get("pages").and_then(Value::as_f64).unwrap_or(1.0);
-            if hid {
-                macos::activate(pid);
-            }
             macos::scroll(pid, direction, pages, hid);
             return Ok(());
         }
@@ -272,6 +273,19 @@ impl Backend {
             None => return json!({"ok": false, "error": format!("app not running: {app}")}),
         };
         let hid = self.use_hid(app);
+        // If the caller jumped straight to `act` with target-based steps (no
+        // prior `observe`), build the accessibility tree once so label
+        // matching works. This keeps the common "act with a target" path to a
+        // single MCP call.
+        if !self.cache.contains_key(app) && steps.iter().any(step_needs_labels) {
+            if let Ok(tree) = self.build_tree(app, pid) {
+                self.cache.insert(app.to_string(), tree.elements);
+            }
+        }
+        if !dry_run && hid {
+            macos::activate(pid);
+            std::thread::sleep(Duration::from_millis(80));
+        }
         let mut results: Vec<Value> = Vec::new();
         for (i, step) in steps.iter().enumerate() {
             match policy::evaluate(app, step, &self.cfg.policy) {

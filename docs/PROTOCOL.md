@@ -8,8 +8,10 @@ Methods: `initialize`, `tools/list`, `tools/call`, `ping`. Notifications (no `id
 ### `observe`
 
 ```json
-{"app": "com.google.Chrome", "screenshot": false, "ocr": false}
+{"app": "com.google.Chrome", "screenshot": false, "ocr": false, "include_ax": false}
 ```
+
+`include_ax` defaults to `false`: the `ax` field (a plain-text copy of the tree) is omitted unless requested; `labels` always carries the element indices and bounds.
 
 Returns:
 
@@ -18,7 +20,7 @@ Returns:
   "app": "com.google.Chrome",
   "pid": 1234,
   "window": {"title": "Example", "x": 0, "y": 0, "w": 1200, "h": 800},
-  "ax": "0 AXWindow \"Example\" …\n1 AXButton \"Sign in\" …",
+  "ax": "0 AXWindow \"Example\" …\n1 AXButton \"Sign in\" …",   // only when include_ax=true
   "labels": [{"i": 1, "role": "AXButton", "title": "Sign in", "x": 100, "y": 200, "w": 80, "h": 28, "enabled": true}],
   "screenshot_png_base64": "…optional…"
 }

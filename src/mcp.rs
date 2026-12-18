@@ -20,7 +20,8 @@ pub fn tools() -> Value {
                 "properties": {
                     "app": {"type": "string", "description": "Bundle id (com.google.Chrome) or app name"},
                     "screenshot": {"type": "boolean", "default": false},
-                    "ocr": {"type": "boolean", "default": false}
+                    "ocr": {"type": "boolean", "default": false},
+                    "include_ax": {"type": "boolean", "default": false, "description": "Also return the plain-text AX tree (doubles the payload)"}
                 },
                 "required": ["app"]
             }
@@ -93,7 +94,11 @@ pub fn call_tool(backend: &mut Backend, name: &str, args: &Value) -> Value {
                 .get("screenshot")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            match backend.observe(app, screenshot) {
+            let include_ax = args
+                .get("include_ax")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            match backend.observe(app, screenshot, include_ax) {
                 Ok(obs) => text_result(serde_json::to_value(obs).unwrap_or_default(), false),
                 Err(e) => text_result(json!({"error": e}), true),
             }

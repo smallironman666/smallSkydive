@@ -53,7 +53,8 @@ pub struct Observation {
     pub pid: i32,
     pub window: WindowInfo,
     /// Indexed accessibility tree, one element per line: `0 window "Calculator" ...`
-    pub ax: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ax: Option<String>,
     pub labels: Vec<Label>,
     /// PNG of the display, only when the caller asked for a screenshot.
     #[serde(skip_serializing_if = "Option::is_none")]
