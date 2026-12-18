@@ -96,7 +96,8 @@ Then ask Claude to use `observe` / `act` on an app. Example flows:
 | `observe {app, screenshot?, ocr?, include_ax?}` | Labels (with element indices); optional base64 PNG; `include_ax=true` adds the plain-text AX tree |
 | `act {app, steps, dry_run=true, confirm=false}` | click (index / `[x,y]` / `{"target": "..."}`), double_click, right_click, type, key, scroll, wait (`ms` or `until: {ax_contains|ax_absent|screen_changed}`). Target steps work without a prior `observe` — the tree is read automatically |
 | `locate {app, target}` | L1 label match, then L2 local-vision grounding |
-| `run_task {app, goal, max_steps?, budget_ms?}` | One intent via the local router; complex goals return `needs_planner` |
+| `run_task {app, goal, max_steps?, budget_ms?}` | One intent: L0 rules → L1 labels → L3 local multimodal loop (screenshot + labels → `qwen3-vl:4b` picks one action per step) |
+| `watch {duration_ms?, interval_ms?}` | Change-gated screen frame stream: samples, change count, change timestamps |
 | `stop {}` | Stop current work |
 | `status {}` | Permissions, model config, cached observations |
 
@@ -111,6 +112,7 @@ Error codes: `permission`, `not_found`, `stale_observation`, `app_not_running`, 
 base_url = "http://127.0.0.1:11434/v1"   # OpenAI-compatible, loopback by default
 vision_model = "qwen3-vl:4b"
 timeout_ms = 20000
+# api_key_env = "OPENAI_API_KEY"          # optional: a cloud OpenAI-compatible endpoint
 
 [router]
 label_min_score = 0.8

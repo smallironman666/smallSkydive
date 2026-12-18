@@ -67,6 +67,17 @@ pub fn tools() -> Value {
             }
         },
         {
+            "name": "watch",
+            "description": "Change-gated screen frame stream for a short window: reports samples, changes and change timestamps (to see whether the screen is still / loading).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "duration_ms": {"type": "integer", "default": 2000},
+                    "interval_ms": {"type": "integer", "default": 300}
+                }
+            }
+        },
+        {
             "name": "stop",
             "description": "Stop the current task and clear pending work.",
             "inputSchema": {"type": "object", "properties": {}}
@@ -131,6 +142,17 @@ pub fn call_tool(backend: &mut Backend, name: &str, args: &Value) -> Value {
             let goal = args.get("goal").and_then(Value::as_str).unwrap_or("");
             let max_steps = args.get("max_steps").and_then(Value::as_u64).unwrap_or(10) as u32;
             text_result(backend.run_task(app, goal, max_steps), false)
+        }
+        "watch" => {
+            let duration_ms = args
+                .get("duration_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(2000);
+            let interval_ms = args
+                .get("interval_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(300);
+            text_result(backend.watch(duration_ms, interval_ms), false)
         }
         "stop" => text_result(backend.stop(), false),
         "status" => text_result(backend.status(), false),
@@ -205,11 +227,11 @@ mod tests {
     }
 
     #[test]
-    fn tools_list_has_six_tools() {
+    fn tools_list_has_seven_tools() {
         let mut b = Backend::new(Config::default());
         let r = handle_line(&mut b, r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#).unwrap();
         let v: Value = serde_json::from_str(&r).unwrap();
-        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 6);
+        assert_eq!(v["result"]["tools"].as_array().unwrap().len(), 7);
     }
 
     #[test]

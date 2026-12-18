@@ -505,6 +505,25 @@ pub fn capture_screen_png() -> Result<Vec<u8>, String> {
     Ok(data)
 }
 
+/// Faster JPEG screen capture (about 0.16–0.21 s vs ~0.3 s for PNG) used by
+/// the frame stream and the vision loops.
+pub fn capture_screen_jpg() -> Result<Vec<u8>, String> {
+    let path = std::env::temp_dir().join(format!("smallskydive-{}.jpg", std::process::id()));
+    let status = Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "jpg", path.to_str().unwrap_or("")])
+        .status()
+        .map_err(|e| format!("screencapture failed: {e}"))?;
+    if !status.success() {
+        return Err("screencapture exited with an error".into());
+    }
+    let data = std::fs::read(&path).map_err(|e| format!("read screenshot: {e}"))?;
+    let _ = std::fs::remove_file(&path);
+    if data.is_empty() {
+        return Err("screencapture returned no data (Screen Recording permission?)".into());
+    }
+    Ok(data)
+}
+
 pub fn perform_press(ptr: *const c_void) -> bool {
     unsafe {
         let a = cfstr("AXPress");

@@ -7,11 +7,12 @@ use base64::Engine;
 use serde_json::{json, Value};
 
 use crate::config::Config;
-use crate::decider;
+use crate::decider::{self, PlanAction};
 use crate::macos;
 use crate::policy::{self, Verdict};
 use crate::protocol::{Label, Observation};
 use crate::router::{self, L0Command};
+use crate::stream::FrameStream;
 
 pub struct Backend {
     pub cfg: Config,
@@ -29,6 +30,46 @@ fn step_needs_labels(step: &Value) -> bool {
         }
     }
     false
+}
+
+fn compact_labels(labels: &[Label]) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    for label in labels {
+        let name = label.name();
+        if name.is_empty() || !label.enabled {
+            continue;
+        }
+        out.push_str(&format!(
+            "{}|{}|{}|{:.0},{:.0},{:.0},{:.0}\n",
+            label.index,
+            label.role,
+            name.replace('\n', " "),
+            label.x,
+            label.y,
+            label.w,
+            label.h
+        ));
+        n += 1;
+        if n >= 150 {
+            break;
+        }
+    }
+    out
+}
+
+fn plan_to_step(action: &PlanAction) -> Value {
+    match action {
+        PlanAction::ClickIndex(i) => json!({"click": i}),
+        PlanAction::ClickXY { x, y } => json!({"click": [x, y]}),
+        PlanAction::Type { text } => json!({"type": text}),
+        PlanAction::Key { keys } => json!({"key": keys}),
+        PlanAction::Scroll { direction, pages } => {
+            json!({"scroll": {"direction": direction, "pages": pages}})
+        }
+        PlanAction::Wait { ms } => json!({"wait": {"ms": ms}}),
+        PlanAction::Done { .. } => json!({"wait": {"ms": 0}}),
+    }
 }
 
 impl Backend {
@@ -253,9 +294,9 @@ impl Backend {
             return Err(format!("wait ax_absent {text:?} timed out"));
         }
         if until.get("screen_changed").is_some() {
-            let before = macos::capture_screen_png().ok();
+            let before = macos::capture_screen_jpg().ok();
             while started.elapsed().as_millis() < timeout_ms as u128 {
-                if let Ok(now) = macos::capture_screen_png() {
+                if let Ok(now) = macos::capture_screen_jpg() {
                     if before.as_ref().map(|b| *b != now).unwrap_or(true) {
                         return Ok(());
                     }
@@ -349,7 +390,7 @@ impl Backend {
                 "via": "ax", "confidence": score, "index": label.index
             });
         }
-        if let Ok(png) = macos::capture_screen_png() {
+        if let Ok(png) = macos::capture_screen_jpg() {
             if let Some(r) = decider::vision_locate(&png, target, &self.cfg.model) {
                 if r.found && r.confidence >= self.cfg.router.vision_min_confidence {
                     let (w, h) = macos::main_display_points();
@@ -371,9 +412,8 @@ impl Backend {
     pub fn run_task(&mut self, app: &str, goal: &str, max_steps: u32) -> Value {
         let steps_budget = max_steps.min(self.cfg.router.max_steps).max(1);
         let Some(cmd) = router::parse_command(goal) else {
-            return json!({"outcome": "needs_planner", "reason": "no deterministic route; ask the caller to plan"});
+            return self.run_task_local(app, goal, steps_budget);
         };
-        let _ = steps_budget;
         match cmd {
             L0Command::Open(target) => {
                 let ok = if target.contains("://") || target.starts_with("www.") {
@@ -410,6 +450,98 @@ impl Backend {
                 }
             }
         }
+    }
+
+    /// L3: local multimodal loop — the model sees the screenshot + labels and
+    /// picks one action per step until done / budget / blocked.
+    fn run_task_local(&mut self, app: &str, goal: &str, max_steps: u32) -> Value {
+        let Some(pid) = macos::resolve_pid(app) else {
+            return json!({"outcome": "error", "error": format!("app not running: {app}")});
+        };
+        let deadline = Instant::now() + Duration::from_millis(self.cfg.router.max_budget_ms);
+        let mut history: Vec<Value> = Vec::new();
+        for step in 0..max_steps {
+            if Instant::now() >= deadline {
+                return json!({"outcome": "max_steps", "reason": "budget", "steps": history});
+            }
+            let tree = match self.build_tree(app, pid) {
+                Ok(t) => t,
+                Err(e) => return json!({"outcome": "error", "error": e}),
+            };
+            let labels: Vec<Label> = tree
+                .elements
+                .iter()
+                .enumerate()
+                .map(|(i, e)| e.to_label(i))
+                .collect();
+            let labels_text = compact_labels(&labels);
+            self.cache.insert(app.to_string(), tree.elements);
+            let png = match macos::capture_screen_jpg() {
+                Ok(p) => p,
+                Err(e) => return json!({"outcome": "error", "error": e}),
+            };
+            let action = match decider::plan_next(&png, goal, &labels_text, &self.cfg.model) {
+                Some(a) => a,
+                None => {
+                    return json!({
+                        "outcome": "needs_planner",
+                        "reason": "local model returned no action (is the model pulled and Ollama running?)",
+                        "steps": history
+                    })
+                }
+            };
+            match action {
+                PlanAction::Done { reason } => {
+                    return json!({"outcome": "done", "reason": reason, "steps": history});
+                }
+                other => {
+                    let step_json = plan_to_step(&other);
+                    history.push(step_json.clone());
+                    let res = self.act(app, &[step_json], false, false);
+                    let ok = res.get("ok").and_then(Value::as_bool).unwrap_or(false);
+                    if !ok {
+                        return json!({"outcome": "blocked", "step": step, "result": res, "steps": history});
+                    }
+                    // Let the screen settle for up to 1.5 s (timeout ignored).
+                    let _ =
+                        self.wait(&json!({"until": {"screen_changed": true}, "timeout_ms": 1500}));
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+        json!({"outcome": "max_steps", "steps": history})
+    }
+
+    /// Change-gated screen stream over a fixed window: returns sample and
+    /// change counts. Useful to see whether the screen is still / loading.
+    pub fn watch(&mut self, duration_ms: u64, interval_ms: u64) -> Value {
+        let dur = duration_ms.clamp(100, 15_000);
+        let start = Instant::now();
+        let stream = FrameStream::start(interval_ms);
+        let mut last_seq = 0u64;
+        let mut events: Vec<Value> = Vec::new();
+        while start.elapsed().as_millis() < dur as u128 {
+            if let Some(seq) = stream.wait_change(last_seq, Duration::from_millis(100)) {
+                if last_seq == 0 {
+                    last_seq = seq; // first frame is the baseline
+                } else {
+                    last_seq = seq;
+                    events.push(json!({"seq": seq, "at_ms": start.elapsed().as_millis() as u64}));
+                    if events.len() >= 50 {
+                        break;
+                    }
+                }
+            }
+        }
+        let (seq, samples, changes) = stream.snapshot();
+        json!({
+            "duration_ms": dur,
+            "interval_ms": stream.interval_ms(),
+            "samples": samples,
+            "changes": changes,
+            "seq": seq,
+            "events": events
+        })
     }
 
     pub fn status(&self) -> Value {

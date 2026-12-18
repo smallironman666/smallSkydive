@@ -73,6 +73,8 @@ pub struct ModelConfig {
     pub base_url: String,
     pub vision_model: String,
     pub timeout_ms: u64,
+    /// Optional env var holding a Bearer token for a cloud OpenAI-compatible endpoint.
+    pub api_key_env: String,
 }
 
 impl Default for ModelConfig {
@@ -81,6 +83,7 @@ impl Default for ModelConfig {
             base_url: "http://127.0.0.1:11434/v1".to_string(),
             vision_model: "qwen3-vl:4b".to_string(),
             timeout_ms: 20_000,
+            api_key_env: String::new(),
         }
     }
 }

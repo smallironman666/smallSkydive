@@ -67,6 +67,15 @@ on refusal `{"ok": false, "results": [{"step": i, "ok": false, "error": "needs_c
 → {"outcome": "done" | "blocked" | "needs_planner", ...}
 ```
 
+### `watch`
+
+```json
+{"duration_ms": 2000, "interval_ms": 300}
+→ {"duration_ms": 2000, "interval_ms": 300, "samples": 5, "changes": 2, "seq": 3, "events": [{"seq": 2, "at_ms": 600}]}
+```
+
+Change-gated screen frame stream: a background thread samples the screen, keeps only frames whose hash changed, and reports sample/change counts.
+
 ### `stop` / `status`
 
 `stop` returns `{"ok": true, "stopped": true}`; `status` returns permissions, model config and cached apps.

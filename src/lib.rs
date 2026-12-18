@@ -12,5 +12,6 @@ pub mod mcp;
 pub mod policy;
 pub mod protocol;
 pub mod router;
+pub mod stream;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

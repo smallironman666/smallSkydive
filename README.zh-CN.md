@@ -96,7 +96,8 @@ claude mcp add smallskydive -- smalldive mcp
 | `observe {app, screenshot?, ocr?, include_ax?}` | labels（带元素索引）；可选 base64 PNG；`include_ax=true` 才带纯文本 AX 树 |
 | `act {app, steps, dry_run=true, confirm=false}` | click（索引 / `[x,y]` / `{"target": "..."}`）、double_click、right_click、type、key、scroll、wait（`ms` 或 `until: {ax_contains|ax_absent|screen_changed}`）；按 target 的步骤不用先 `observe`，会自动读一次树 |
 | `locate {app, target}` | 先 L1 标签匹配，再 L2 本地视觉定位 |
-| `run_task {app, goal, max_steps?, budget_ms?}` | 本地路由跑一个 intent；复杂目标返回 `needs_planner` |
+| `run_task {app, goal, max_steps?, budget_ms?}` | 跑一个 intent：L0 规则 → L1 标签 → L3 本地多模态环（截图 + 标签交给 `qwen3-vl:4b`，每步选一个动作） |
+| `watch {duration_ms?, interval_ms?}` | 变化门控帧流：采样数、变化次数、变化时间点 |
 | `stop {}` | 停掉当前任务 |
 | `status {}` | 权限、模型配置、已缓存的 observation |
 
@@ -111,6 +112,7 @@ claude mcp add smallskydive -- smalldive mcp
 base_url = "http://127.0.0.1:11434/v1"   # OpenAI 兼容，默认 loopback
 vision_model = "qwen3-vl:4b"
 timeout_ms = 20000
+# api_key_env = "OPENAI_API_KEY"          # 可选：接云端 OpenAI 兼容端点
 
 [router]
 label_min_score = 0.8
