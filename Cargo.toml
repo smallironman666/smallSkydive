@@ -1,0 +1,32 @@
+[package]
+name = "smallskydive"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.76"
+license = "MIT OR Apache-2.0"
+description = "A small, local-first, MCP-native computer-use sidecar for coding agents, with a layered decision router."
+repository = "https://github.com/smallironman666/smallSkydive"
+homepage = "https://github.com/smallironman666/smallSkydive"
+readme = "README.md"
+authors = ["smallSkydive contributors"]
+
+[[bin]]
+name = "smalldive"
+path = "src/main.rs"
+
+[lib]
+name = "smallskydive"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+strip = true

@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --locked
+      - name: Unit tests
+        run: cargo test --locked
+      - name: MCP stdio smoke
+        run: python3 benchmarks/smalldive_mcp_smoke.py target/debug/smalldive
+      - name: Format check
+        run: cargo fmt --check

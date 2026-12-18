@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>smallSkydive L1 fixture</title>
+<style>
+  body { font: 16px system-ui, sans-serif; margin: 24px; }
+  button { padding: 10px 16px; margin: 6px; font-size: 16px; }
+  #grid { display: grid; grid-template-columns: repeat(6, 72px); gap: 8px; margin-top: 16px; }
+  #grid button { height: 56px; margin: 0; }
+  .cell { background: #eee; border: 1px solid #bbb; }
+  .hot { background: #ffd23f; }
+  #list { height: 180px; overflow: auto; border: 1px solid #bbb; margin-top: 16px; }
+  #list div { padding: 8px; border-bottom: 1px solid #eee; }
+</style>
+</head>
+<body>
+<h1>smallSkydive L1 fixture</h1>
+<p>Seed: <input id="seed" value="42" size="6"> <button id="regen">Regenerate</button></p>
+<p>Target: <b id="target">-</b> · Score: <b id="score">0</b> · Errors: <b id="errors">0</b></p>
+<div id="buttons">
+  <button data-label="Save">Save</button>
+  <button data-label="Cancel">Cancel</button>
+  <button data-label="Submit">Submit</button>
+  <button data-label="Settings">Settings</button>
+</div>
+<div id="grid"></div>
+<div id="list"></div>
+<input id="text" placeholder="Type here">
+<script>
+const log = []; window.__log = log;
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function rng(seed){return mulberry32(seed)}
+let r = rng(42), hot = -1, score = 0, errors = 0;
+const grid = document.getElementById('grid');
+for (let i = 0; i < 36; i++) {
+  const b = document.createElement('button');
+  b.className = 'cell'; b.dataset.cell = i; b.textContent = '';
+  b.addEventListener('click', () => {
+    log.push({t: performance.now(), kind: 'cell', i});
+    if (i === hot) { score++; document.getElementById('score').textContent = score; }
+    else { errors++; document.getElementById('errors').textContent = errors; }
+    pick();
+  });
+  grid.appendChild(b);
+}
+for (let i = 0; i < 40; i++) {
+  const d = document.createElement('div'); d.textContent = 'Row ' + (i + 1) + ' — item text';
+  document.getElementById('list').appendChild(d);
+}
+document.querySelectorAll('#buttons button').forEach(b => b.addEventListener('click', () => {
+  log.push({t: performance.now(), kind: 'button', label: b.dataset.label});
+  document.getElementById('target').textContent = b.dataset.label;
+}));
+document.getElementById('text').addEventListener('input', e => {
+  log.push({t: performance.now(), kind: 'text', value: e.target.value});
+});
+document.getElementById('regen').addEventListener('click', () => {
+  const seed = Number(document.getElementById('seed').value) || 42;
+  r = rng(seed); score = 0; errors = 0; hot = -1;
+  document.getElementById('score').textContent = 0;
+  document.getElementById('errors').textContent = 0;
+  pick();
+});
+function pick() {
+  document.querySelectorAll('#grid .cell').forEach(c => c.classList.remove('hot'));
+  hot = Math.floor(r() * 36);
+  const cell = document.querySelector(`[data-cell="${hot}"]`);
+  cell.classList.add('hot');
+  document.getElementById('target').textContent = 'cell ' + hot;
+}
+function pickTargetFor(label) {
+  log.push({t: performance.now(), kind: 'instruction', target: label});
+  document.getElementById('target').textContent = label;
+}
+window.pickTargetFor = pickTargetFor;
+pick();
+</script>
+</body>
+</html>
