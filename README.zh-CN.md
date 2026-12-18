@@ -154,18 +154,6 @@ browser_input_mode = "active"            # 浏览器：聚焦窗口后发真实 
 - `cargo test` 覆盖 router、policy、MCP、config 和视觉响应解析（18 个用例）。
 - `docs/TESTING.md` 里是分层 benchmark 的方案：**pytest + 自建 GUI benchmark harness**（L0 模块微基准、L1 GUI 原子操作、L2 grounding、L3 工作流、L4 OSWorld），固定随机种子 + 回归门禁。
 
-## 借鉴了谁
-
-clean-room 重写。看的是下面这些项目的架构和取舍，代码自己写，没复制源码。
-
-- Anil-matcha/open-skydive（MIT）：变化门控抓屏、逐行命令、安全闸门
-- Valen-Team/open-skydive（Apache-2.0）：双脑复核、全双工
-- Mars-CRM-Agent/OpenSkydive（MIT）：observe/act 的 MCP 形状、后台 AX 执行器、per-app lane
-- Rikinshah787/open-skydive（MIT/Apache-2.0）：分层引擎、checked clicks
-- nafisfaysal/OpenSkydive（MIT）：精确标签直通
-- EschatiaLabs/localdive（Apache-2.0）：本地决策模型
-- walidboulanouar/freefall：流式命令执行
-
 ## 许可证
 
 MIT 或 Apache-2.0 双许可，任选其一：[LICENSE-MIT](LICENSE-MIT) · [LICENSE-APACHE](LICENSE-APACHE)
