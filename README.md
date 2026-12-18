@@ -1,5 +1,7 @@
 # smallSkydive
 
+[English](README.md) | [简体中文](README.zh-CN.md)
+
 **A small, local-first, MCP-native computer-use sidecar for coding agents, with a layered decision router.**
 
 `smalldive` is the **Computer Use layer** of a router-first workflow (structured API → CLI → GUI). It gives Claude Code, Codex or Cursor eyes and hands on macOS — and **browsers are a first-class target**. No account, no telemetry, local Ollama, a single Rust binary.
@@ -154,7 +156,7 @@ Run `smalldive doctor` to check. After granting a permission, quit and reopen Te
 
 ## 中文速览
 
-`smalldive` 是一个本地优先的 Computer Use 小工具，通过 MCP 给 Claude Code / Codex / Cursor 提供「看屏幕 → 定位 → 点按输入 → 等待验证」的能力。定位是 Router 架构的最后一层（API → CLI → GUI），**浏览器是白名单一等目标**。默认 `dry_run`，无遥测，本地 Ollama `qwen3-vl:4b` 做 L2 视觉定位。`smalldive doctor` 检查权限；`claude mcp add smallskydive -- smalldive mcp` 接入。
+完整中文说明见 [README.zh-CN.md](README.zh-CN.md)。
 
 ## Design inspiration
 
