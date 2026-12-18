@@ -72,6 +72,26 @@ pub fn parse_command(text: &str) -> Option<L0Command> {
     }
 }
 
+fn is_interactive(role: &str) -> bool {
+    matches!(
+        role,
+        "AXButton"
+            | "AXLink"
+            | "AXTextField"
+            | "AXTextArea"
+            | "AXCheckBox"
+            | "AXRadioButton"
+            | "AXPopUpButton"
+            | "AXMenuItem"
+            | "AXTabGroup"
+            | "AXComboBox"
+            | "AXSlider"
+            | "AXSwitch"
+            | "AXToggle"
+            | "AXSearchField"
+    )
+}
+
 fn normalize(s: &str) -> String {
     s.to_lowercase()
         .split_whitespace()
@@ -121,11 +141,24 @@ pub fn match_label<'a>(
         }
     }
     scored.retain(|(_, s)| *s >= min_score);
-    scored.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    // Highest score first; on a tie prefer an interactive control over a
+    // container (e.g. AXWindow "MyProjects" vs AXRadioButton "MyProjects").
+    scored.sort_by(|a, b| {
+        b.1.partial_cmp(&a.1)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| is_interactive(&b.0.role).cmp(&is_interactive(&a.0.role)))
+    });
     match scored.as_slice() {
         [] => None,
         [one] => Some(*one),
-        [first, second, ..] if first.1 > second.1 => Some(*first),
+        [first, second, ..]
+            if first.1 > second.1
+                || (first.1 == second.1
+                    && is_interactive(&first.0.role)
+                    && !is_interactive(&second.0.role)) =>
+        {
+            Some(*first)
+        }
         _ => None,
     }
 }
@@ -140,6 +173,7 @@ mod tests {
             role: "AXButton".into(),
             title: title.into(),
             description: None,
+            identifier: None,
             x: 0.0,
             y: 0.0,
             w: 10.0,
@@ -193,6 +227,17 @@ mod tests {
     fn ambiguous_contains_returns_none() {
         let labels = vec![label(0, "Submit order"), label(1, "Submit review")];
         assert!(match_label("Submit", &labels, 0.8).is_none());
+    }
+
+    #[test]
+    fn interactive_wins_tie_over_window() {
+        let mut window = label(0, "MyProjects");
+        window.role = "AXWindow".into();
+        let mut side = label(1, "MyProjects");
+        side.role = "AXRadioButton".into();
+        let labels = vec![window, side];
+        let (found, _) = match_label("MyProjects", &labels, 0.8).unwrap();
+        assert_eq!(found.index, 1);
     }
 
     #[test]

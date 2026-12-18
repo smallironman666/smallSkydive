@@ -10,6 +10,8 @@ pub struct Label {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub identifier: Option<String>,
     pub x: f64,
     pub y: f64,
     pub w: f64,
@@ -21,10 +23,14 @@ impl Label {
     /// The human-visible name: title, else description, else empty.
     pub fn name(&self) -> &str {
         if !self.title.is_empty() {
-            &self.title
-        } else {
-            self.description.as_deref().unwrap_or("")
+            return &self.title;
         }
+        if let Some(description) = self.description.as_deref() {
+            if !description.is_empty() {
+                return description;
+            }
+        }
+        self.identifier.as_deref().unwrap_or("")
     }
 
     pub fn center(&self) -> (f64, f64) {

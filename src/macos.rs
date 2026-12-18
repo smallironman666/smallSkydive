@@ -141,6 +141,11 @@ impl AxElement {
             } else {
                 Some(self.description.clone())
             },
+            identifier: if self.identifier.is_empty() {
+                None
+            } else {
+                Some(self.identifier.clone())
+            },
             x: self.x,
             y: self.y,
             w: self.w,
@@ -300,6 +305,11 @@ unsafe fn walk(
             None
         } else {
             Some(description.clone())
+        },
+        identifier: if identifier.is_empty() {
+            None
+        } else {
+            Some(identifier.clone())
         },
         x,
         y,
