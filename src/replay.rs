@@ -143,6 +143,27 @@ pub fn replay(path: &Path, cfg: &Config, opts: &ReplayOptions) -> Result<Value, 
         }
     }
 
+    let mut dual_checks = 0u32;
+    for e in &events {
+        if e["event"] != "dual.check" {
+            continue;
+        }
+        let Some(content) = e["content"].as_str() else {
+            continue;
+        };
+        dual_checks += 1;
+        let replayed = decider::parse_check(content).map(|c| c.approve);
+        let recorded = e["approved"].as_bool();
+        if replayed != recorded {
+            mismatches.push(json!({
+                "kind": "dual.check",
+                "step": e["step"],
+                "recorded": recorded,
+                "replayed": replayed
+            }));
+        }
+    }
+
     let mut live_ok = true;
     let mut live_result: Option<Value> = None;
     if opts.live {
@@ -213,6 +234,7 @@ pub fn replay(path: &Path, cfg: &Config, opts: &ReplayOptions) -> Result<Value, 
         "events": events.len(),
         "model_responses": model_responses,
         "policy_checks": policy_checks,
+        "dual_checks": dual_checks,
         "mismatches": mismatches,
         "ok": ok
     });
@@ -324,5 +346,23 @@ mod tests {
             recorded_action_to_step(&json!({"action": "key", "keys": "cmd+l"}), None),
             Some(json!({"key": "cmd+l"}))
         );
+    }
+
+    #[test]
+    fn changed_dual_check_verdict_is_a_mismatch() {
+        let dir = temp_dir("dual");
+        let mut t = Tracer::create(&dir).unwrap();
+        t.record("task.start", json!({"app": "com.example.App", "goal": "g"}));
+        t.record(
+            "dual.check",
+            json!({"step": 0, "approved": true, "content": "{\"approve\": false, \"reason\": \"wrong\"}"}),
+        );
+        let path = t.path().to_path_buf();
+        let report = replay(&path, &Config::default(), &ReplayOptions { live: false, confirm: false }).unwrap();
+        assert_eq!(report["dual_checks"], 1);
+        assert_eq!(report["ok"], false);
+        let mismatches = report["mismatches"].as_array().unwrap();
+        assert_eq!(mismatches[0]["kind"], "dual.check");
+        let _ = fs::remove_file(&path);
     }
 }

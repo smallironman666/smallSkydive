@@ -546,12 +546,22 @@ fn frontmost_window_pid(candidates: &[i32]) -> Option<i32> {
     }
 }
 
+/// pid of the app that is frontmost right now (`lsappinfo front`).
+fn frontmost_app_pid() -> Option<i32> {
+    let front = run_capture(&["lsappinfo", "front"])?;
+    let asn = front.trim();
+    if !asn.starts_with("ASN:") {
+        return None;
+    }
+    pid_of_asn(asn)
+}
+
 /// Resolve an app (bundle id, name, or pid) to a pid.
 ///
 /// One app can run several instances with the same bundle id (Chrome with an
 /// extra `--user-data-dir` profile, for example). `lsappinfo find` returns
-/// every ASN; prefer the instance that owns the frontmost visible window
-/// rather than whichever ASN came first.
+/// every ASN; prefer the frontmost app when it is one of them, otherwise the
+/// instance that owns the frontmost visible window.
 pub fn resolve_pid(app: &str) -> Option<i32> {
     let app = app.trim();
     if app.is_empty() {
@@ -566,6 +576,11 @@ pub fn resolve_pid(app: &str) -> Option<i32> {
             .filter_map(|asn| pid_of_asn(asn))
             .collect();
         if pids.len() > 1 {
+            if let Some(front) = frontmost_app_pid() {
+                if pids.contains(&front) {
+                    return Some(front);
+                }
+            }
             return frontmost_window_pid(&pids).or_else(|| pids.first().copied());
         }
         if let Some(pid) = pids.first() {

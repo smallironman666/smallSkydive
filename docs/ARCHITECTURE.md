@@ -47,8 +47,8 @@ The AX tree is requested with `AXEnhancedUserInterface` / `AXManualAccessibility
 |---|---|---|
 | L0 deterministic | < 5 ms | `router::parse_command`: `open`, `click "label"`, `key`, `type`, `scroll`, `wait` |
 | L1 labels | 10–100 ms | `router::match_label` over AX labels (exact 1.0, containment 0.8, word-subset 0.76; ties → None) |
-| L2 vision | 0.1–1 s | `decider::vision_locate` → Ollama `qwen3-vl:4b`, normalized 0–1000 point + confidence gate |
-| L3 local loop | sub-second | `run_task` local multi-step loop (M2) |
+| L2 vision | 0.1–1 s | `decider::vision_locate` → configured OpenAI-compatible model (`qwen3-vl:4b` locally by default), normalized 0–1000 point + confidence gate |
+| L3 local loop | 1–3 s / step | `run_task` local multi-step loop: screenshot + labels → `plan_next` → optional dual check (`router.dual_check`: a second model call that can only veto the action) → act |
 | L4 planner | seconds+ | returns `needs_planner` to the MCP caller (Claude Code) |
 
 ## Executor
@@ -98,12 +98,13 @@ When `traces.enabled` is true (default), `run_task` creates one JSONL file per c
 | `model.request` | `step`, `model`, `base_url`, `prompt`, `image_bytes` |
 | `model.response` | `step`, `duration_ms`, `content` |
 | `action.parse` | `step`, `action` (canonical JSON or null) |
+| `dual.check` | `step`, `action`, `approved`, `reason`, `content`, `ms` |
 | `safety.check` | `step`, `step_json`, `verdict`, `reason`, `dry_run` |
 | `action.execute` | `step`, `ok`, `ms` / `error` |
 | `screen.verify` | `step`, `changed`, `ms` |
 | `task.end` | `outcome` |
 
-`smalldive replay <trace.jsonl>` re-runs the deterministic parts: every `model.response` content is parsed again and compared with the recorded `action.parse`, and every recorded step is evaluated again against the current policy (exit code 2 on any mismatch). `--live` also re-executes the recorded steps through `Backend::act` (the policy still applies; `--confirm` allows steps that need confirmation). `--json` prints the report as JSON.
+`smalldive replay <trace.jsonl>` re-runs the deterministic parts: every `model.response` content is parsed again and compared with the recorded `action.parse`, every `dual.check` content is re-parsed and compared with its recorded `approved`, and every recorded step is evaluated again against the current policy (exit code 2 on any mismatch). `--live` also re-executes the recorded steps through `Backend::act` (the policy still applies; `--confirm` allows steps that need confirmation). `--json` prints the report as JSON.
 
 ## Error codes
 

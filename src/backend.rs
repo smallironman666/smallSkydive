@@ -613,6 +613,43 @@ impl Backend {
                     })
                 }
             };
+            // Dual check: a second model call reviews the proposed action and
+            // can only veto it (it never proposes a different action).
+            if self.cfg.router.dual_check
+                && !matches!(&action, PlanAction::Done { .. } | PlanAction::Wait { .. })
+            {
+                let check_started = Instant::now();
+                let check =
+                    decider::check_action(&png, goal, &labels_text, &action, &self.cfg.model);
+                self.trace_record(
+                    "dual.check",
+                    json!({
+                        "step": step,
+                        "action": action.to_json(),
+                        "approved": check.as_ref().map(|c| c.approve),
+                        "reason": check.as_ref().map(|c| c.reason.clone()),
+                        "content": check.as_ref().map(|c| c.content.clone()),
+                        "ms": check_started.elapsed().as_millis() as u64
+                    }),
+                );
+                match check {
+                    Some(c) if c.approve => {}
+                    Some(c) => {
+                        return json!({
+                            "outcome": "blocked",
+                            "reason": format!("dual check vetoed the action: {}", c.reason),
+                            "steps": history
+                        })
+                    }
+                    None => {
+                        return json!({
+                            "outcome": "blocked",
+                            "reason": "dual check returned no verdict",
+                            "steps": history
+                        })
+                    }
+                }
+            }
             match action {
                 PlanAction::Done { reason } => {
                     return json!({"outcome": "done", "reason": reason, "steps": history});

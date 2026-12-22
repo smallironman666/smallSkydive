@@ -125,6 +125,7 @@ timeout_ms = 20000
 label_min_score = 0.8
 vision_min_confidence = 0.7
 max_steps = 10
+dual_check = true                        # L3：第二个模型调用复核每个动作，只有否决权
 
 [policy]
 browser_input_mode = "active"            # 浏览器：聚焦窗口后发真实 HID 事件
@@ -159,7 +160,7 @@ enabled = true                           # 每次 run_task 写一份本地 JSONL
 |---|---|---|
 | **M0** | `doctor`；MCP stdio `observe` / `act`（click/type/key/scroll/wait）；AX 树；安全闸门；默认 dry-run | ✅ v0.1.0 |
 | **M1** | 后台执行器（AXPress + 窗口定向 CGEvent）、per-app lanes、精确标签直通、OCR 兜底、`locate`（L1+L2）、`run_task` | 🚧 在进行 |
-| **M2** | 变化门控帧 ✅、trace/replay ✅、L3 本地多模态环 ✅；双脑复核、浏览器打磨（Chromium AX 开启、tab/window） | 🚧 在进行 |
+| **M2** | 变化门控帧 ✅、trace/replay ✅、L3 本地多模态环 ✅、双脑复核 ✅；浏览器打磨（Chromium AX 开启、tab/window） | 🚧 在进行 |
 | **M3** | 可选语音/热键、Windows、签名发布、Homebrew tap | ⏳ |
 
 ## 测试 & 基准

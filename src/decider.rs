@@ -224,6 +224,58 @@ Prefer click with an index from the list. If the goal is already done, return do
     }
 }
 
+/// Verdict of the dual-check: a second, independent model call that can only
+/// veto the action proposed by `plan_next` (never propose a different one).
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckResult {
+    pub approve: bool,
+    pub reason: String,
+    pub content: String,
+}
+
+pub fn parse_check(content: &str) -> Option<CheckResult> {
+    let start = content.find('{')?;
+    let end = content.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    let v: Value = serde_json::from_str(&content[start..=end]).ok()?;
+    let approve = v.get("approve")?.as_bool()?;
+    let reason = v
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    Some(CheckResult {
+        approve,
+        reason,
+        content: content.to_string(),
+    })
+}
+
+/// Second model call asked to approve or veto a proposed action (dual-check).
+pub fn check_action(
+    png: &[u8],
+    goal: &str,
+    labels_text: &str,
+    action: &PlanAction,
+    cfg: &ModelConfig,
+) -> Option<CheckResult> {
+    let prompt = format!(
+        "You are a careful reviewer for GUI automation on macOS. \
+Another model proposed the next action toward the goal.\nGoal: {goal}\n\
+Proposed action: {}\n\n\
+Accessible elements of the front window (index|role|name|x,y,w,h):\n{labels_text}\n\n\
+Look at the screenshot and the element list: is this action a correct next step toward the goal? \
+Veto anything that clicks the wrong element, does not move toward the goal, or does something risky \
+the goal does not ask for. Return ONLY one JSON object, no prose:\n\
+{{\"approve\": true|false, \"reason\": \"...\"}}",
+        action.to_json()
+    );
+    let content = chat_with_image(png, &prompt, cfg)?;
+    parse_check(&content)
+}
+
 /// Width and height from a PNG IHDR chunk (bytes 16..24, big-endian).
 pub fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
     if png.len() < 24 || &png[..8] != b"\x89PNG\r\n\x1a\n" {
@@ -271,5 +323,18 @@ mod tests {
             })
         );
         assert!(parse_plan(r#"{"action":"wat"}"#).is_none());
+    }
+
+    #[test]
+    fn parses_dual_check_verdicts() {
+        let ok = parse_check(r#"{"approve": true, "reason": "right target"}"#).unwrap();
+        assert!(ok.approve);
+        assert_eq!(ok.reason, "right target");
+        let veto =
+            parse_check("noise {\"approve\": false, \"reason\": \"wrong element\"} tail").unwrap();
+        assert!(!veto.approve);
+        assert_eq!(veto.reason, "wrong element");
+        assert!(parse_check("not json").is_none());
+        assert!(parse_check(r#"{"reason": "missing approve"}"#).is_none());
     }
 }

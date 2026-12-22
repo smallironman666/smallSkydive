@@ -125,6 +125,7 @@ timeout_ms = 20000
 label_min_score = 0.8
 vision_min_confidence = 0.7
 max_steps = 10
+dual_check = true                        # L3: a second model call reviews each action; it can only veto
 
 [policy]
 browser_input_mode = "active"            # browsers: real HID events after focusing the window
@@ -159,7 +160,7 @@ Run `smalldive doctor` to check. After granting a permission, quit and reopen Te
 |---|---|---|
 | **M0** | `doctor`; MCP stdio `observe` / `act` (click/type/key/scroll/wait); AX tree; safety gate; dry-run default | ✅ v0.1.0 |
 | **M1** | Background executor (AXPress + window-targeted CGEvent), per-app lanes, exact-label fast path, OCR fallback, `locate` (L1+L2), `run_task` | 🚧 in progress |
-| **M2** | Change-gated frames ✅, trace/replay ✅, L3 local multimodal loop ✅; dual-check, browser polish (Chromium AX enable, tabs/windows) | 🚧 in progress |
+| **M2** | Change-gated frames ✅, trace/replay ✅, L3 local multimodal loop ✅, dual-check ✅; browser polish (Chromium AX enable, tabs/windows) | 🚧 in progress |
 | **M3** | Optional voice/hotkeys, Windows, signed releases, Homebrew tap | ⏳ |
 
 ## Testing & benchmarks

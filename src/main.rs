@@ -86,6 +86,7 @@ fn replay_cmd(trace: PathBuf, live: bool, confirm: bool, as_json: bool) {
                 println!("events: {}", report["events"]);
                 println!("model responses re-parsed: {}", report["model_responses"]);
                 println!("policy verdicts re-checked: {}", report["policy_checks"]);
+                println!("dual checks re-parsed: {}", report["dual_checks"]);
                 if let Some(live) = report.get("live") {
                     println!("live replay: {} step(s), ok={}", live["steps"], live["ok"]);
                 }
