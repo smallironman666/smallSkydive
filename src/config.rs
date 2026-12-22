@@ -152,14 +152,32 @@ impl Default for TracesConfig {
 }
 
 impl Config {
+    /// Environment overrides (useful for a second local Ollama on another port):
+    /// SMALLSKYDIVE_MODEL_BASE_URL, SMALLSKYDIVE_VISION_MODEL.
+    fn apply_env(mut self) -> Self {
+        if let Ok(v) = std::env::var("SMALLSKYDIVE_MODEL_BASE_URL") {
+            if !v.trim().is_empty() {
+                self.model.base_url = v;
+            }
+        }
+        if let Ok(v) = std::env::var("SMALLSKYDIVE_VISION_MODEL") {
+            if !v.trim().is_empty() {
+                self.model.vision_model = v;
+            }
+        }
+        self
+    }
+
     pub fn load() -> Result<Self> {
         let path = config_path();
         if !path.exists() {
-            return Ok(Self::default());
+            return Ok(Self::default().apply_env());
         }
         let text = fs::read_to_string(&path)
             .with_context(|| format!("failed to read {}", path.display()))?;
-        toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))
+        let cfg: Self =
+            toml::from_str(&text).with_context(|| format!("failed to parse {}", path.display()))?;
+        Ok(cfg.apply_env())
     }
 
     /// A browser bundle id (case-insensitive) from the built-in list.

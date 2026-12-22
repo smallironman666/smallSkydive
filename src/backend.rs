@@ -446,6 +446,12 @@ impl Backend {
                 if ok {
                     json!({"outcome": "done", "result": res})
                 } else {
+                    // A label that did not match may be a free-form goal like
+                    // "click the Save button on the page" — fall back to L3.
+                    let text = res.to_string();
+                    if text.contains("no unique element matches") {
+                        return self.run_task_local(app, goal, steps_budget);
+                    }
                     json!({"outcome": "blocked", "result": res})
                 }
             }

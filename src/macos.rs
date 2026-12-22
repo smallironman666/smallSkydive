@@ -86,11 +86,20 @@ extern "C" {
     fn CFRetain(cf: CFTypeRef) -> CFTypeRef;
     fn CFRelease(cf: CFTypeRef);
     static kCFBooleanTrue: CFTypeRef;
+    fn CFDictionaryGetValue(the_dict: CFTypeRef, key: *const c_void) -> *const c_void;
+    fn CFDictionaryGetTypeID() -> usize;
+    fn CFNumberGetValue(number: CFTypeRef, the_type: c_int, value_ptr: *mut c_void) -> Boolean;
+    fn CFNumberGetTypeID() -> usize;
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {
     fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> CFArrayRef;
+    static kCGWindowOwnerPID: CFStringRef;
+    static kCGWindowLayer: CFStringRef;
+    static kCGWindowBounds: CFStringRef;
+    static kCGWindowIsOnscreen: CFStringRef;
     fn CGEventPostToPid(pid: i32, event: CFTypeRef);
     fn CGEventPost(tap: u32, event: CFTypeRef);
     fn CGEventCreateMouseEvent(
@@ -439,6 +448,110 @@ fn run_capture(args: &[&str]) -> Option<String> {
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
+/// Parse the `ASN:0x0-...-"Name":` entries printed by `lsappinfo find`.
+fn parse_asns(out: &str) -> Vec<String> {
+    let mut asns = Vec::new();
+    let mut rest = out;
+    while let Some(start) = rest.find("ASN:") {
+        let tail = &rest[start..];
+        let Some(end) = tail.find('"') else { break };
+        let asn = tail[..end].trim();
+        if !asn.is_empty() {
+            asns.push(asn.to_string());
+        }
+        rest = &tail[end + 1..];
+    }
+    asns
+}
+
+fn pid_of_asn(asn: &str) -> Option<i32> {
+    let info = run_capture(&["lsappinfo", "info", "-only", "pid", asn])?;
+    info.split('=')
+        .nth(1)?
+        .trim()
+        .trim_matches('"')
+        .parse::<i32>()
+        .ok()
+}
+
+unsafe fn cg_number(v: *const c_void) -> Option<f64> {
+    if v.is_null() || CFGetTypeID(v) != CFNumberGetTypeID() {
+        return None;
+    }
+    let mut out: f64 = 0.0;
+    // kCFNumberDoubleType
+    if CFNumberGetValue(v, 13, &mut out as *mut f64 as *mut c_void) != 0 {
+        Some(out)
+    } else {
+        None
+    }
+}
+
+/// Pick the candidate pid that owns the frontmost visible app window.
+/// The window list is ordered front to back; layer 0 is the normal window
+/// layer. Tiny helper windows do not count as a usable window.
+fn frontmost_window_pid(candidates: &[i32]) -> Option<i32> {
+    if candidates.is_empty() {
+        return None;
+    }
+    unsafe {
+        // The on-screen-only option hides every app window while the session
+        // is locked, so list all windows and check kCGWindowIsOnscreen.
+        let list = CGWindowListCopyWindowInfo(0, 0);
+        if list.is_null() {
+            return None;
+        }
+        let n = CFArrayGetCount(list);
+        let mut picked = None;
+        for i in 0..n {
+            let dict = CFArrayGetValueAtIndex(list, i);
+            if dict.is_null() || CFGetTypeID(dict) != CFDictionaryGetTypeID() {
+                continue;
+            }
+            let onscreen = CFDictionaryGetValue(dict, kCGWindowIsOnscreen);
+            if onscreen.is_null()
+                || CFGetTypeID(onscreen) != CFBooleanGetTypeID()
+                || CFBooleanGetValue(onscreen) == 0
+            {
+                continue;
+            }
+            if cg_number(CFDictionaryGetValue(dict, kCGWindowLayer)) != Some(0.0) {
+                continue;
+            }
+            let Some(pid) = cg_number(CFDictionaryGetValue(dict, kCGWindowOwnerPID)) else {
+                continue;
+            };
+            let pid = pid as i32;
+            if !candidates.contains(&pid) {
+                continue;
+            }
+            let bounds = CFDictionaryGetValue(dict, kCGWindowBounds);
+            if bounds.is_null() || CFGetTypeID(bounds) != CFDictionaryGetTypeID() {
+                continue;
+            }
+            let width_key = cfstr("Width");
+            let height_key = cfstr("Height");
+            let width = cg_number(CFDictionaryGetValue(bounds, width_key)).unwrap_or(0.0);
+            let height = cg_number(CFDictionaryGetValue(bounds, height_key)).unwrap_or(0.0);
+            CFRelease(width_key);
+            CFRelease(height_key);
+            if width < 200.0 || height < 150.0 {
+                continue;
+            }
+            picked = Some(pid);
+            break;
+        }
+        CFRelease(list);
+        picked
+    }
+}
+
+/// Resolve an app (bundle id, name, or pid) to a pid.
+///
+/// One app can run several instances with the same bundle id (Chrome with an
+/// extra `--user-data-dir` profile, for example). `lsappinfo find` returns
+/// every ASN; prefer the instance that owns the frontmost visible window
+/// rather than whichever ASN came first.
 pub fn resolve_pid(app: &str) -> Option<i32> {
     let app = app.trim();
     if app.is_empty() {
@@ -448,17 +561,15 @@ pub fn resolve_pid(app: &str) -> Option<i32> {
         return Some(pid);
     }
     if let Some(out) = run_capture(&["lsappinfo", "find", &format!("bundleID={app}")]) {
-        let asn = out.trim().split('"').next().unwrap_or("").trim();
-        if asn.starts_with("ASN:") {
-            if let Some(info) = run_capture(&["lsappinfo", "info", "-only", "pid", asn]) {
-                if let Some(pid) = info
-                    .split('=')
-                    .nth(1)
-                    .and_then(|s| s.trim().trim_matches('"').parse::<i32>().ok())
-                {
-                    return Some(pid);
-                }
-            }
+        let pids: Vec<i32> = parse_asns(&out)
+            .iter()
+            .filter_map(|asn| pid_of_asn(asn))
+            .collect();
+        if pids.len() > 1 {
+            return frontmost_window_pid(&pids).or_else(|| pids.first().copied());
+        }
+        if let Some(pid) = pids.first() {
+            return Some(*pid);
         }
     }
     // Fall back to a name lookup over `lsappinfo list`.
@@ -757,5 +868,23 @@ pub fn main_display_points() -> (f64, f64) {
         let id = CGMainDisplayID();
         let b = CGDisplayBounds(id);
         (b.size.width, b.size.height)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_asns_handles_multiple_instances() {
+        let out = "ASN:0x0-0x7aa8aa1-\"Google_Chrome\": ASN:0x0-0x7bf4bed-\"Google_Chrome\":";
+        assert_eq!(
+            parse_asns(out),
+            vec![
+                "ASN:0x0-0x7aa8aa1-".to_string(),
+                "ASN:0x0-0x7bf4bed-".to_string()
+            ]
+        );
+        assert!(parse_asns("").is_empty());
     }
 }

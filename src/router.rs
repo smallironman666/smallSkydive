@@ -41,7 +41,14 @@ pub fn parse_command(text: &str) -> Option<L0Command> {
     };
     match verb.as_str() {
         "open" | "打开" if !rest.is_empty() => Some(L0Command::Open(rest.to_string())),
-        "click" | "点击" if !rest.is_empty() => Some(L0Command::ClickLabel(strip_quotes(rest))),
+        "click" | "点击" if !rest.is_empty() => {
+            let mut target = strip_quotes(rest);
+            let lower = target.to_ascii_lowercase();
+            if lower.starts_with("the ") {
+                target = target[4..].to_string();
+            }
+            Some(L0Command::ClickLabel(target))
+        }
         "key" | "press" | "按键" if !rest.is_empty() => Some(L0Command::Key(rest.to_string())),
         "type" | "输入" if !rest.is_empty() => Some(L0Command::Type(strip_quotes(rest))),
         "scroll" | "滚动" => {
@@ -191,6 +198,10 @@ mod tests {
         assert_eq!(
             parse_command("click \"Save\""),
             Some(L0Command::ClickLabel("Save".into()))
+        );
+        assert_eq!(
+            parse_command("click the Save button"),
+            Some(L0Command::ClickLabel("Save button".into()))
         );
         assert_eq!(
             parse_command("type hello"),
