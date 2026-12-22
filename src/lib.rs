@@ -11,7 +11,9 @@ pub mod macos;
 pub mod mcp;
 pub mod policy;
 pub mod protocol;
+pub mod replay;
 pub mod router;
 pub mod stream;
+pub mod trace;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

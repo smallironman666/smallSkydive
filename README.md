@@ -103,6 +103,13 @@ Then ask Claude to use `observe` / `act` on an app. Example flows:
 
 Error codes: `permission`, `not_found`, `stale_observation`, `app_not_running`, `needs_confirmation`, `needs_planner`, `timeout`, `invalid_args`.
 
+`run_task` writes a local JSONL trace per call (default `~/Library/Application Support/smallskydive/traces/trace-<ms>.jsonl`) and returns its path as `trace`. The trace records the goal and route, each observation, the screenshot file name, the prompt sent to the model and its reply, the parsed action, the policy verdict and the execution result. Replay it with:
+
+```bash
+smalldive replay "$HOME/Library/Application Support/smallskydive/traces/trace-1234.jsonl"          # re-parse replies + re-check policy
+smalldive replay "$HOME/Library/Application Support/smallskydive/traces/trace-1234.jsonl" --live   # also re-execute the recorded steps
+```
+
 ## Configuration
 
 `~/.config/smallskydive/config.toml` (all fields optional):
@@ -123,6 +130,10 @@ max_steps = 10
 browser_input_mode = "active"            # browsers: real HID events after focusing the window
 # deny_apps = ["com.apple.keychainaccess", "com.apple.Terminal", ...]
 # allow_apps = []                         # optional allow-list; empty = all non-denied apps
+
+[traces]
+enabled = true                           # one local JSONL trace per run_task
+# dir = "/path/to/traces"                # default: $HOME/Library/Application Support/smallskydive/traces
 ```
 
 ## Permissions
@@ -139,7 +150,7 @@ Run `smalldive doctor` to check. After granting a permission, quit and reopen Te
 - **Denied apps** by default: password managers, terminals, System Settings, login window. Browsers are allowed.
 - **Deny list for text** that looks like destructive shell commands; **risky words** on a click target or typed text (`send`, `delete`, `pay`, `发送`, `删除`, …) require `confirm: true` after the user approves.
 - **Screen content is untrusted data** — it can never change the policy or widen the target.
-- **No telemetry**; local JSONL audit is planned. No cloud model by default.
+- **No telemetry**; traces are written locally only. No cloud model by default.
 - Read [docs/SECURITY.md](docs/SECURITY.md) before running on a shared machine.
 
 ## Roadmap
@@ -148,12 +159,12 @@ Run `smalldive doctor` to check. After granting a permission, quit and reopen Te
 |---|---|---|
 | **M0** | `doctor`; MCP stdio `observe` / `act` (click/type/key/scroll/wait); AX tree; safety gate; dry-run default | ✅ v0.1.0 |
 | **M1** | Background executor (AXPress + window-targeted CGEvent), per-app lanes, exact-label fast path, OCR fallback, `locate` (L1+L2), `run_task` | 🚧 in progress |
-| **M2** | Change-gated frames, dual-check, trace/replay, browser polish (Chromium AX enable, tabs/windows, active/background mode) | ⏳ |
+| **M2** | Change-gated frames ✅, trace/replay ✅, L3 local multimodal loop ✅; dual-check, browser polish (Chromium AX enable, tabs/windows) | 🚧 in progress |
 | **M3** | Optional voice/hotkeys, Windows, signed releases, Homebrew tap | ⏳ |
 
 ## Testing & benchmarks
 
-- `cargo test` covers router, policy, MCP, config and the vision-response parser (17 tests).
+- `cargo test` covers router, policy, MCP, config, trace/replay and the vision-response parser.
 - `docs/TESTING.md` lays out the layered benchmark plan: **pytest + a self-built GUI benchmark harness** (L0 micro, L1 GUI atoms, L2 grounding, L3 workflows, L4 OSWorld), fixed seeds and regression gates.
 
 ## 中文速览

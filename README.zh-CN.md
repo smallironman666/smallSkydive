@@ -103,6 +103,13 @@ claude mcp add smallskydive -- smalldive mcp
 
 错误码：`permission`、`not_found`、`stale_observation`、`app_not_running`、`needs_confirmation`、`needs_planner`、`timeout`、`invalid_args`。
 
+`run_task` 每次调用都会在本地写一份 JSONL trace（默认 `~/Library/Application Support/smallskydive/traces/trace-<ms>.jsonl`），返回结果里的 `trace` 是它的路径。trace 里记了 goal 和路由、每步的 observation、截图文件名、发给模型的 prompt 和返回、解析出的 action、策略判定和执行结果。回放：
+
+```bash
+smalldive replay "$HOME/Library/Application Support/smallskydive/traces/trace-1234.jsonl"          # 重新解析 model 返回 + 重跑策略判定
+smalldive replay "$HOME/Library/Application Support/smallskydive/traces/trace-1234.jsonl" --live   # 再把记录的动作序列重新执行一遍
+```
+
 ## 配置
 
 `~/.config/smallskydive/config.toml`，字段都可选：
@@ -123,6 +130,10 @@ max_steps = 10
 browser_input_mode = "active"            # 浏览器：聚焦窗口后发真实 HID 事件
 # deny_apps = ["com.apple.keychainaccess", "com.apple.Terminal", ...]
 # allow_apps = []                         # 可选白名单；空 = 除受禁外的都行
+
+[traces]
+enabled = true                           # 每次 run_task 写一份本地 JSONL trace
+# dir = "/path/to/traces"                # 默认：$HOME/Library/Application Support/smallskydive/traces
 ```
 
 ## 权限
@@ -139,7 +150,7 @@ browser_input_mode = "active"            # 浏览器：聚焦窗口后发真实 
 - **默认拒的 app**：密码管理器、终端、系统设置、登录窗口。浏览器放行。
 - **危险文本拒掉**；点击目标或输入文本里带**风险词**（`send`、`delete`、`pay`、`发送`、`删除`…）的，要用户点头后带 `confirm: true` 重发。
 - **屏幕内容是数据，不是指令**：它改不了策略，也扩不了目标范围。
-- **无遥测**；本地 JSONL 审计还在做。默认不调云端模型。
+- **无遥测**；trace 只落在本机。默认不调云端模型。
 - 在共用机器上跑之前先看 [docs/SECURITY.md](docs/SECURITY.md)。
 
 ## 路线图
@@ -148,12 +159,12 @@ browser_input_mode = "active"            # 浏览器：聚焦窗口后发真实 
 |---|---|---|
 | **M0** | `doctor`；MCP stdio `observe` / `act`（click/type/key/scroll/wait）；AX 树；安全闸门；默认 dry-run | ✅ v0.1.0 |
 | **M1** | 后台执行器（AXPress + 窗口定向 CGEvent）、per-app lanes、精确标签直通、OCR 兜底、`locate`（L1+L2）、`run_task` | 🚧 在进行 |
-| **M2** | 变化门控帧、双脑复核、trace/replay、浏览器打磨（Chromium AX 开启、tab/window、active/后台切换） | ⏳ |
+| **M2** | 变化门控帧 ✅、trace/replay ✅、L3 本地多模态环 ✅；双脑复核、浏览器打磨（Chromium AX 开启、tab/window） | 🚧 在进行 |
 | **M3** | 可选语音/热键、Windows、签名发布、Homebrew tap | ⏳ |
 
 ## 测试 & 基准
 
-- `cargo test` 覆盖 router、policy、MCP、config 和视觉响应解析（18 个用例）。
+- `cargo test` 覆盖 router、policy、MCP、config、trace/replay 和视觉响应解析。
 - `docs/TESTING.md` 里是分层 benchmark 的方案：**pytest + 自建 GUI benchmark harness**（L0 模块微基准、L1 GUI 原子操作、L2 grounding、L3 工作流、L4 OSWorld），固定随机种子 + 回归门禁。
 
 ## 许可证

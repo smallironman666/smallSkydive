@@ -19,10 +19,13 @@ It is a **single Rust binary** (`smalldive`) that speaks MCP over stdio and driv
 | `src/router.rs` | L0 deterministic command grammar; L1 label matching (exact / containment / word subset) with unique-best rule |
 | `src/policy.rs` | Safety gate: denied apps, dangerous text, risky-word floor, allow-list |
 | `src/macos.rs` | FFI backend: AX tree, `screencapture`, `CGEventPostToPid` / HID `CGEventPost`, keyboard, scroll, permissions, app → PID via `lsappinfo` |
-| `src/decider.rs` | L2 grounding: OpenAI-compatible call to Ollama (`qwen3-vl:4b`) via curl + temp JSON file; strict JSON parsing |
-| `src/backend.rs` | Observation cache (keyed by app, retains AX elements), `observe` / `act` / `locate` / `run_task` / `status` |
+| `src/decider.rs` | L2 grounding + L3 planning: OpenAI-compatible call via curl + temp JSON file (local Ollama `qwen3-vl:4b` by default; a cloud endpoint via `model.base_url` + `model.api_key_env`); strict JSON parsing |
+| `src/stream.rs` | Change-gated frame stream: background `screencapture` polling, hash comparison, waiters (`watch` tool) |
+| `src/trace.rs` | Local JSONL trace per `run_task` (`~/.local/share/smallskydive/traces/trace-<ms>.jsonl`), screenshot files next to it |
+| `src/replay.rs` | Replay a trace: re-parse each model reply, re-check policy verdicts, optionally re-execute the recorded steps (`--live`) |
+| `src/backend.rs` | Observation cache (keyed by app, retains AX elements), `observe` / `act` / `locate` / `run_task` / `watch` / `status` |
 | `src/mcp.rs` | Minimal MCP JSON-RPC loop (line-delimited stdio): `initialize`, `tools/list`, `tools/call`, `ping` |
-| `src/main.rs` | CLI: `doctor`, `mcp`, `status` |
+| `src/main.rs` | CLI: `doctor`, `mcp`, `status`, `replay` |
 
 ## Observation model
 
@@ -81,6 +84,26 @@ See README. Paths:
 
 - config: `~/.config/smallskydive/config.toml`
 - state: `~/Library/Application Support/smallskydive`
+
+## Traces & replay
+
+When `traces.enabled` is true (default), `run_task` creates one JSONL file per call under `~/Library/Application Support/smallskydive/traces/` (`trace-<ms>.jsonl`, or `traces.dir`). Each line has `ts_ms` and `event`:
+
+| Event | Fields |
+|---|---|
+| `task.start` | `app`, `goal`, `max_steps` |
+| `route` | `layer` (L0 / L3), `command` for L0 |
+| `observe` | `step`, `pid`, `window`, `labels` count, `labels_text` |
+| `screen.capture` | `step`, `bytes`, `frame` (file name next to the trace) |
+| `model.request` | `step`, `model`, `base_url`, `prompt`, `image_bytes` |
+| `model.response` | `step`, `duration_ms`, `content` |
+| `action.parse` | `step`, `action` (canonical JSON or null) |
+| `safety.check` | `step`, `step_json`, `verdict`, `reason`, `dry_run` |
+| `action.execute` | `step`, `ok`, `ms` / `error` |
+| `screen.verify` | `step`, `changed`, `ms` |
+| `task.end` | `outcome` |
+
+`smalldive replay <trace.jsonl>` re-runs the deterministic parts: every `model.response` content is parsed again and compared with the recorded `action.parse`, and every recorded step is evaluated again against the current policy (exit code 2 on any mismatch). `--live` also re-executes the recorded steps through `Backend::act` (the policy still applies; `--confirm` allows steps that need confirmation). `--json` prints the report as JSON.
 
 ## Error codes
 

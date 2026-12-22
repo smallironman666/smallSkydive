@@ -13,12 +13,15 @@ use crate::policy::{self, Verdict};
 use crate::protocol::{Label, Observation};
 use crate::router::{self, L0Command};
 use crate::stream::FrameStream;
+use crate::trace::Tracer;
 
 pub struct Backend {
     pub cfg: Config,
     /// Retained AX element lists from the most recent `observe` of each app.
     cache: HashMap<String, Vec<macos::AxElement>>,
     stopped: bool,
+    /// Active trace of the current `run_task` (when `traces.enabled`).
+    tracer: Option<Tracer>,
 }
 
 fn step_needs_labels(step: &Value) -> bool {
@@ -78,7 +81,20 @@ impl Backend {
             cfg,
             cache: HashMap::new(),
             stopped: false,
+            tracer: None,
         }
+    }
+
+    /// Append an event to the active trace, if any.
+    fn trace_record(&mut self, event: &str, fields: Value) {
+        if let Some(t) = self.tracer.as_mut() {
+            t.record(event, fields);
+        }
+    }
+
+    /// Save a screenshot next to the active trace and return its file name.
+    fn trace_frame(&mut self, ext: &str, bytes: &[u8]) -> Option<String> {
+        self.tracer.as_mut().and_then(|t| t.save_frame(ext, bytes))
     }
 
     fn build_tree(&self, app: &str, pid: i32) -> Result<macos::AppTree, String> {
@@ -329,15 +345,39 @@ impl Backend {
         }
         let mut results: Vec<Value> = Vec::new();
         for (i, step) in steps.iter().enumerate() {
-            match policy::evaluate(app, step, &self.cfg.policy) {
+            let verdict = policy::evaluate(app, step, &self.cfg.policy);
+            let (verdict_name, verdict_reason) = match &verdict {
+                Verdict::Allow => ("allow", Value::Null),
+                Verdict::Confirm(reason) => ("confirm", json!(reason)),
+                Verdict::Deny(reason) => ("deny", json!(reason)),
+            };
+            self.trace_record(
+                "safety.check",
+                json!({
+                    "step": i,
+                    "step_json": step,
+                    "verdict": verdict_name,
+                    "reason": verdict_reason,
+                    "dry_run": dry_run
+                }),
+            );
+            match verdict {
                 Verdict::Deny(reason) => {
-                    results.push(
-                        json!({"step": i, "ok": false, "error": format!("denied: {reason}")}),
+                    let error = format!("denied: {reason}");
+                    self.trace_record(
+                        "action.execute",
+                        json!({"step": i, "ok": false, "error": error}),
                     );
+                    results.push(json!({"step": i, "ok": false, "error": error}));
                     break;
                 }
                 Verdict::Confirm(reason) if !confirm => {
-                    results.push(json!({"step": i, "ok": false, "error": format!("needs_confirmation: {reason}")}));
+                    let error = format!("needs_confirmation: {reason}");
+                    self.trace_record(
+                        "action.execute",
+                        json!({"step": i, "ok": false, "error": error}),
+                    );
+                    results.push(json!({"step": i, "ok": false, "error": error}));
                     break;
                 }
                 _ => {}
@@ -348,12 +388,19 @@ impl Backend {
             }
             let started = Instant::now();
             match self.run_step(app, pid, step, hid) {
-                Ok(()) => results.push(json!({
-                    "step": i,
-                    "ok": true,
-                    "ms": started.elapsed().as_millis() as u64
-                })),
+                Ok(()) => {
+                    let ms = started.elapsed().as_millis() as u64;
+                    self.trace_record(
+                        "action.execute",
+                        json!({"step": i, "ok": true, "ms": ms}),
+                    );
+                    results.push(json!({"step": i, "ok": true, "ms": ms}));
+                }
                 Err(e) => {
+                    self.trace_record(
+                        "action.execute",
+                        json!({"step": i, "ok": false, "error": e}),
+                    );
                     results.push(json!({"step": i, "ok": false, "error": e}));
                     break;
                 }
@@ -407,13 +454,41 @@ impl Backend {
         json!({ "found": false })
     }
 
+    /// Single-intent task: records a local trace (when `traces.enabled`) and
+    /// adds its path to the result as `trace`.
+    pub fn run_task(&mut self, app: &str, goal: &str, max_steps: u32) -> Value {
+        if self.cfg.traces.enabled {
+            let dir = crate::trace::traces_dir(&self.cfg.traces);
+            self.tracer = Tracer::create(&dir);
+            if let Some(t) = self.tracer.as_mut() {
+                t.record(
+                    "task.start",
+                    json!({"app": app, "goal": goal, "max_steps": max_steps}),
+                );
+            }
+        }
+        let mut out = self.run_task_inner(app, goal, max_steps);
+        let outcome = out.get("outcome").cloned().unwrap_or(Value::Null);
+        if let Some(t) = self.tracer.as_mut() {
+            t.record("task.end", json!({"outcome": outcome}));
+        }
+        if let Some(t) = self.tracer.take() {
+            if let Value::Object(map) = &mut out {
+                map.insert("trace".into(), json!(t.path().display().to_string()));
+            }
+        }
+        out
+    }
+
     /// Single-intent task loop: observe, route (L0/L1), act, return.
     /// Complex goals come back as `needs_planner` for the MCP caller.
-    pub fn run_task(&mut self, app: &str, goal: &str, max_steps: u32) -> Value {
+    fn run_task_inner(&mut self, app: &str, goal: &str, max_steps: u32) -> Value {
         let steps_budget = max_steps.min(self.cfg.router.max_steps).max(1);
         let Some(cmd) = router::parse_command(goal) else {
+            self.trace_record("route", json!({"layer": "L3"}));
             return self.run_task_local(app, goal, steps_budget);
         };
+        self.trace_record("route", json!({"layer": "L0", "command": format!("{cmd:?}")}));
         match cmd {
             L0Command::Open(target) => {
                 let ok = if target.contains("://") || target.starts_with("www.") {
@@ -474,6 +549,7 @@ impl Backend {
                 Ok(t) => t,
                 Err(e) => return json!({"outcome": "error", "error": e}),
             };
+            let window = serde_json::to_value(&tree.window).unwrap_or(Value::Null);
             let labels: Vec<Label> = tree
                 .elements
                 .iter()
@@ -482,11 +558,52 @@ impl Backend {
                 .collect();
             let labels_text = compact_labels(&labels);
             self.cache.insert(app.to_string(), tree.elements);
+            self.trace_record(
+                "observe",
+                json!({
+                    "step": step,
+                    "pid": pid,
+                    "window": window,
+                    "labels": labels.len(),
+                    "labels_text": labels_text.clone()
+                }),
+            );
             let png = match macos::capture_screen_jpg() {
                 Ok(p) => p,
                 Err(e) => return json!({"outcome": "error", "error": e}),
             };
-            let action = match decider::plan_next(&png, goal, &labels_text, &self.cfg.model) {
+            let frame = self.trace_frame("jpg", &png);
+            self.trace_record(
+                "screen.capture",
+                json!({"step": step, "bytes": png.len(), "frame": frame}),
+            );
+            let reply = decider::plan_next(&png, goal, &labels_text, &self.cfg.model);
+            self.trace_record(
+                "model.request",
+                json!({
+                    "step": step,
+                    "model": self.cfg.model.vision_model,
+                    "base_url": self.cfg.model.base_url,
+                    "prompt": reply.prompt,
+                    "image_bytes": png.len()
+                }),
+            );
+            self.trace_record(
+                "model.response",
+                json!({
+                    "step": step,
+                    "duration_ms": reply.duration_ms,
+                    "content": reply.content
+                }),
+            );
+            self.trace_record(
+                "action.parse",
+                json!({
+                    "step": step,
+                    "action": reply.action.as_ref().map(|a| a.to_json())
+                }),
+            );
+            let action = match reply.action {
                 Some(a) => a,
                 None => {
                     return json!({
@@ -509,8 +626,18 @@ impl Backend {
                         return json!({"outcome": "blocked", "step": step, "result": res, "steps": history});
                     }
                     // Let the screen settle for up to 1.5 s (timeout ignored).
-                    let _ =
-                        self.wait(&json!({"until": {"screen_changed": true}, "timeout_ms": 1500}));
+                    let verify_started = Instant::now();
+                    let changed = self
+                        .wait(&json!({"until": {"screen_changed": true}, "timeout_ms": 1500}))
+                        .is_ok();
+                    self.trace_record(
+                        "screen.verify",
+                        json!({
+                            "step": step,
+                            "changed": changed,
+                            "ms": verify_started.elapsed().as_millis() as u64
+                        }),
+                    );
                     std::thread::sleep(Duration::from_millis(100));
                 }
             }
@@ -560,6 +687,10 @@ impl Backend {
             "model": {
                 "base_url": self.cfg.model.base_url,
                 "vision_model": self.cfg.model.vision_model
+            },
+            "traces": {
+                "enabled": self.cfg.traces.enabled,
+                "dir": crate::trace::traces_dir(&self.cfg.traces).display().to_string()
             },
             "config_path": crate::config::config_path().display().to_string(),
             "cached_apps": self.cache.keys().cloned().collect::<Vec<_>>(),

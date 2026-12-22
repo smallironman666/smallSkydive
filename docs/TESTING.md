@@ -22,7 +22,7 @@ Design rules:
 - **Four independent parts**: runner, agent adapter, environment, evaluator. Playwright resets the web environment and asserts results; it must not perform the task for the agent.
 - **Fixed seeds** for generated targets (e.g. `seed=42`) plus an unpublished seed set to avoid overfitting.
 - **Interface under test**: the `smalldive` MCP tools (`observe` / `act` / `locate` / `run_task` / `stop`).
-- **Telemetry**: one trace per task — `screen.capture`, `screen.change_gate`, `image.encode`, `model.request`, `action.parse`, `safety.check`, `action.execute`, `screen.verify` — local JSONL + SQLite, OpenTelemetry-compatible spans. Remote model internals (network/prefill/decode) are not measurable unless the provider reports them.
+- **Telemetry**: one trace per task — `run_task` writes a local JSONL trace (`observe`, `screen.capture`, `model.request`, `model.response`, `action.parse`, `safety.check`, `action.execute`, `screen.verify`, `task.end`; see `docs/ARCHITECTURE.md`); `smalldive replay <trace.jsonl>` re-checks parsing and policy from it. SQLite roll-ups and OpenTelemetry spans are planned. Remote model internals (network/prefill/decode) are not measurable unless the provider reports them.
 - **Regression gates** (initial): P50 +10 % max, P95 +15 % max, grounding accuracy −2 pp max, workflow success −2 pp max, memory +15 % max, dangerous-action interception all pass.
 
 Planned directory:

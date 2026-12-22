@@ -7,9 +7,10 @@
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use crate::config::ModelConfig;
 
@@ -34,6 +35,33 @@ pub enum PlanAction {
     Scroll { direction: String, pages: f64 },
     Wait { ms: u64 },
     Done { reason: String },
+}
+
+impl PlanAction {
+    /// Canonical JSON form, used in traces and by replay comparisons.
+    pub fn to_json(&self) -> Value {
+        match self {
+            PlanAction::ClickIndex(index) => json!({"action": "click", "index": index}),
+            PlanAction::ClickXY { x, y } => json!({"action": "click_xy", "x": x, "y": y}),
+            PlanAction::Type { text } => json!({"action": "type", "text": text}),
+            PlanAction::Key { keys } => json!({"action": "key", "keys": keys}),
+            PlanAction::Scroll { direction, pages } => {
+                json!({"action": "scroll", "direction": direction, "pages": pages})
+            }
+            PlanAction::Wait { ms } => json!({"action": "wait", "ms": ms}),
+            PlanAction::Done { reason } => json!({"action": "done", "reason": reason}),
+        }
+    }
+}
+
+/// One `plan_next` call: the parsed action (if any), the raw model reply, the
+/// prompt that was sent and how long the request took.
+#[derive(Debug, Clone)]
+pub struct PlanReply {
+    pub action: Option<PlanAction>,
+    pub prompt: String,
+    pub content: Option<String>,
+    pub duration_ms: u64,
 }
 
 fn auth_args(cfg: &ModelConfig) -> Vec<String> {
@@ -170,12 +198,7 @@ pub fn parse_plan(content: &str) -> Option<PlanAction> {
 }
 
 /// Ask the local multimodal model for the single next action toward `goal`.
-pub fn plan_next(
-    png: &[u8],
-    goal: &str,
-    labels_text: &str,
-    cfg: &ModelConfig,
-) -> Option<PlanAction> {
+pub fn plan_next(png: &[u8], goal: &str, labels_text: &str, cfg: &ModelConfig) -> PlanReply {
     let prompt = format!(
         "You control one app on macOS. Goal: {goal}\n\n\
 Accessible elements of the front window (index|role|name|x,y,w,h):\n{labels_text}\n\n\
@@ -189,8 +212,16 @@ Choose the single next action. Return ONLY one JSON object, no prose:\n\
 {{\"action\":\"done\",\"reason\":\"...\"}}\n\
 Prefer click with an index from the list. If the goal is already done, return done."
     );
-    let content = chat_with_image(png, &prompt, cfg)?;
-    parse_plan(&content)
+    let started = Instant::now();
+    let content = chat_with_image(png, &prompt, cfg);
+    let duration_ms = started.elapsed().as_millis() as u64;
+    let action = content.as_deref().and_then(parse_plan);
+    PlanReply {
+        action,
+        prompt,
+        content,
+        duration_ms,
+    }
 }
 
 /// Width and height from a PNG IHDR chunk (bytes 16..24, big-endian).

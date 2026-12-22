@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand};
 
-use smallskydive::{backend::Backend, config, macos, mcp, VERSION};
+use smallskydive::{backend::Backend, config, macos, mcp, replay, VERSION};
 
 #[derive(Parser)]
 #[command(
@@ -21,6 +23,21 @@ enum Cmd {
     Mcp,
     /// Print status as JSON
     Status,
+    /// Replay a recorded run_task trace: re-parse the model replies, re-check
+    /// the policy verdicts; --live re-executes the recorded steps
+    Replay {
+        /// Trace file (JSONL) written by run_task
+        trace: PathBuf,
+        /// Re-execute the recorded steps against the live app
+        #[arg(long)]
+        live: bool,
+        /// Allow steps that need confirmation (live replay only)
+        #[arg(long)]
+        confirm: bool,
+        /// Print the report as JSON
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn doctor() {
@@ -47,6 +64,52 @@ fn doctor() {
     }
 }
 
+fn replay_cmd(trace: PathBuf, live: bool, confirm: bool, as_json: bool) {
+    let cfg = match config::Config::load() {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("config error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let opts = replay::ReplayOptions { live, confirm };
+    match replay::replay(&trace, &cfg, &opts) {
+        Ok(report) => {
+            let ok = report.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
+            if as_json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).unwrap_or_default()
+                );
+            } else {
+                println!("trace: {}", report["trace"].as_str().unwrap_or(""));
+                println!("events: {}", report["events"]);
+                println!("model responses re-parsed: {}", report["model_responses"]);
+                println!("policy verdicts re-checked: {}", report["policy_checks"]);
+                if let Some(live) = report.get("live") {
+                    println!("live replay: {} step(s), ok={}", live["steps"], live["ok"]);
+                }
+                let mismatches = report["mismatches"].as_array().cloned().unwrap_or_default();
+                if mismatches.is_empty() {
+                    println!("result: ok");
+                } else {
+                    println!("result: {} mismatch(es)", mismatches.len());
+                    for m in mismatches {
+                        println!("  - {m}");
+                    }
+                }
+            }
+            if !ok {
+                std::process::exit(2);
+            }
+        }
+        Err(e) => {
+            eprintln!("replay error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let cli = Cli::parse();
     match cli.cmd {
@@ -70,5 +133,11 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Cmd::Replay {
+            trace,
+            live,
+            confirm,
+            json,
+        } => replay_cmd(trace, live, confirm, json),
     }
 }
